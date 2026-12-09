@@ -70,15 +70,14 @@ details summary{cursor:pointer;font-weight:600}
 
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getDatabase, ref, set, remove, onValue } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+import { getFirestore, collection, doc, setDoc, deleteDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 // ▼▼▼ 여기에 Firebase 웹 앱 설정값을 붙여 넣으세요 ▼▼▼
 const firebaseConfig = {
-  apiKey: "AIzaSyAi6TmeDl9Uk0OLoXDB4Ry3BxSsHa0-xTc",
-  authDomain: "agwagwa-7a569.firebaseapp.com",
-  projectId: "agwagwa-7a569",
-  databaseURL: "https://agwagwa-7a569-default-rtdb.asia-southeast1.firebasedatabase.app",
-  appId: "1:740314355280:web:63a16ef762f2e2ce256355"
+  apiKey: "AIzaSyCjRP6yL1CMtvj7-1CSvT955HFNI-0ZSHg",
+  authDomain: "ewqrew-fc70b.firebaseapp.com",
+  projectId: "ewqrew-fc70b",
+  appId: "1:925043991724:web:c0d2cc3751ce86c5ac6b09"
 };
 // ▲▲▲ ───────────────────────────────────────── ▲▲▲
 
@@ -101,7 +100,7 @@ const me=()=>people.find(p=>p.id===uid);
 const shown=()=>filter?people.filter(p=>p.id===filter):people;
 
 let q=Promise.resolve();
-function save(data){q=q.then(()=>set(ref(db,'people/'+uid),data)).catch(()=>say('저장에 실패했어요. 다시 시도해 주세요.'))}
+function save(data){q=q.then(()=>setDoc(doc(db,'people',uid),data)).catch(()=>say('저장에 실패했어요. 다시 시도해 주세요.'))}
 
 function renderPeople(){
   const box=$('people');box.textContent='';
@@ -197,7 +196,7 @@ $('saveBtn').onclick=()=>{
 $('delBtn').onclick=()=>{
   if(!db)return;
   if(!delArmed){delArmed=true;$('delBtn').textContent='정말 나갈까요? 한 번 더 누르세요';setTimeout(()=>{delArmed=false;$('delBtn').textContent='나가기'},4000);return}
-  q=q.then(()=>remove(ref(db,'people/'+uid))).catch(()=>say('삭제에 실패했어요.'));
+  q=q.then(()=>deleteDoc(doc(db,'people',uid))).catch(()=>say('삭제에 실패했어요.'));
   people=people.filter(p=>p.id!==uid);formInit=false;$('nm').value='';delArmed=false;$('delBtn').textContent='나가기';$('joinbox').open=true;render();
 };
 
@@ -207,14 +206,13 @@ if(firebaseConfig.apiKey.startsWith('여기에')){
   say('코드 안의 firebaseConfig에 Firebase 설정값을 먼저 넣어 주세요.');
 }else{
   try{
-    db=getDatabase(initializeApp(firebaseConfig));
+    db=getFirestore(initializeApp(firebaseConfig));
     say('');
-    onValue(ref(db,'people'),s=>{
-      const v=s.val()||{};
-      people=Object.entries(v).map(([id,d])=>({id,...d})).filter(p=>p.name&&p.color);
+    onSnapshot(collection(db,'people'),s=>{
+      people=s.docs.map(d=>({id:d.id,...d.data()})).filter(p=>p.name&&p.color);
       people.sort((a,b)=>String(a.name).localeCompare(String(b.name),'ko'));
       render();
-    },()=>say('데이터를 불러오지 못했어요. Realtime Database 규칙을 확인해 주세요.'));
+    },()=>say('데이터를 불러오지 못했어요. Firestore 규칙을 확인해 주세요.'));
   }catch(e){say('Firebase 연결에 실패했어요. 설정값을 확인해 주세요.')}
 }
 </script>
