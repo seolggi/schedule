@@ -50,6 +50,7 @@ details summary{cursor:pointer;font-weight:600}
 <div class="card"><div class="chips" id="people"></div></div>
 <div class="card">
   <div class="nav"><button id="prev" aria-label="이전 달">‹</button><b id="ttl"></b><button id="next" aria-label="다음 달">›</button></div>
+  <div class="chips" id="mode" style="margin-bottom:8px"></div>
   <div class="grid" id="cal"></div>
   <div class="mine" id="hint"></div>
 </div>
@@ -69,13 +70,14 @@ details summary{cursor:pointer;font-weight:600}
 
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getFirestore, collection, doc, setDoc, deleteDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getDatabase, ref, set, remove, onValue } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 
 // ▼▼▼ 여기에 Firebase 웹 앱 설정값을 붙여 넣으세요 ▼▼▼
 const firebaseConfig = {
   apiKey: "AIzaSyAi6TmeDl9Uk0OLoXDB4Ry3BxSsHa0-xTc",
   authDomain: "agwagwa-7a569.firebaseapp.com",
   projectId: "agwagwa-7a569",
+  databaseURL: "https://agwagwa-7a569-default-rtdb.asia-southeast1.firebasedatabase.app",
   appId: "1:740314355280:web:63a16ef762f2e2ce256355"
 };
 // ▲▲▲ ───────────────────────────────────────── ▲▲▲
@@ -91,7 +93,7 @@ let uid;
 try{uid=localStorage.getItem('sched_uid');if(!uid){uid=(crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random().toString(36).slice(2));localStorage.setItem('sched_uid',uid)}}
 catch(e){uid=String(Date.now())+Math.random().toString(36).slice(2)}
 
-let db=null,people=[],filter=null,sel=null,color=PAL[5],formInit=false,delArmed=false;
+let db=null,people=[],filter=null,sel=null,mode='view',color=PAL[5],formInit=false,delArmed=false;
 const now=new Date();let cy=now.getFullYear(),cm=now.getMonth();
 const key=(y,m,d)=>y+'-'+String(m+1).padStart(2,'0')+'-'+String(d).padStart(2,'0');
 const todayKey=key(now.getFullYear(),now.getMonth(),now.getDate());
@@ -99,7 +101,7 @@ const me=()=>people.find(p=>p.id===uid);
 const shown=()=>filter?people.filter(p=>p.id===filter):people;
 
 let q=Promise.resolve();
-function save(data){q=q.then(()=>setDoc(doc(db,'people',uid),data)).catch(()=>say('저장에 실패했어요. 다시 시도해 주세요.'))}
+function save(data){q=q.then(()=>set(ref(db,'people/'+uid),data)).catch(()=>say('저장에 실패했어요. 다시 시도해 주세요.'))}
 
 function renderPeople(){
   const box=$('people');box.textContent='';
@@ -130,12 +132,12 @@ function renderCal(){
     b.onclick=()=>tapDay(k);
     g.append(b);
   }
-  $('hint').textContent=me()?'날짜를 누르면 내 일정이 체크/해제돼요.':'아래에서 참여하면 날짜를 체크할 수 있어요.';
+  $('hint').textContent=mode==='edit'?'날짜를 누르면 내 일정이 체크/해제돼요.':(me()?'날짜를 누르면 그날 일정 있는 친구를 볼 수 있어요. 내 일정을 바꾸려면 "내 일정 체크"를 누르세요.':'날짜를 누르면 그날 일정 있는 친구를 볼 수 있어요. 아래에서 참여하면 체크할 수 있어요.');
 }
 
 function tapDay(k){
   sel=k;const m=me();
-  if(m&&db){
+  if(m&&db&&mode==='edit'){
     const s=new Set(m.dates||[]);s.has(k)?s.delete(k):s.add(k);
     m.dates=[...s].sort();
     save({name:m.name,color:m.color,dates:m.dates});
@@ -162,9 +164,18 @@ function renderSw(){
   const inp=document.createElement('input');inp.type='color';inp.value=color;inp.oninput=()=>{color=inp.value};inp.onchange=renderSw;s.append(inp);
 }
 
+function renderMode(){
+  const box=$('mode');box.textContent='';
+  const v=el('button','chip'+(mode==='view'?' on':''),'👀 일정 보기');v.onclick=()=>{mode='view';render()};
+  const e=el('button','chip'+(mode==='edit'?' on':''),'✏️ 내 일정 체크');
+  if(me()){e.onclick=()=>{mode='edit';render()}}else{e.disabled=true;e.style.opacity='.5'}
+  box.append(v,e);
+}
+
 function render(){
   if(filter&&!people.some(p=>p.id===filter))filter=null;
-  renderPeople();renderCal();renderDetail();
+  if(!me())mode='view';
+  renderMode();renderPeople();renderCal();renderDetail();
   const m=me();
   $('saveBtn').textContent=m?'저장':'참여하기';
   $('joinTtl').textContent=m?'내 정보 수정':'참여하기';
@@ -180,13 +191,13 @@ $('saveBtn').onclick=()=>{
   if(!name){$('nm').focus();return}
   const m=me();
   save({name,color,dates:m?m.dates||[]:[]});
-  if(m){m.name=name;m.color=color}else{people.push({id:uid,name,color,dates:[]})}
+  if(m){m.name=name;m.color=color}else{people.push({id:uid,name,color,dates:[]});mode='edit'}
   formInit=true;render();$('joinbox').open=false;
 };
 $('delBtn').onclick=()=>{
   if(!db)return;
   if(!delArmed){delArmed=true;$('delBtn').textContent='정말 나갈까요? 한 번 더 누르세요';setTimeout(()=>{delArmed=false;$('delBtn').textContent='나가기'},4000);return}
-  q=q.then(()=>deleteDoc(doc(db,'people',uid))).catch(()=>say('삭제에 실패했어요.'));
+  q=q.then(()=>remove(ref(db,'people/'+uid))).catch(()=>say('삭제에 실패했어요.'));
   people=people.filter(p=>p.id!==uid);formInit=false;$('nm').value='';delArmed=false;$('delBtn').textContent='나가기';$('joinbox').open=true;render();
 };
 
@@ -196,13 +207,14 @@ if(firebaseConfig.apiKey.startsWith('여기에')){
   say('코드 안의 firebaseConfig에 Firebase 설정값을 먼저 넣어 주세요.');
 }else{
   try{
-    db=getFirestore(initializeApp(firebaseConfig));
+    db=getDatabase(initializeApp(firebaseConfig));
     say('');
-    onSnapshot(collection(db,'people'),s=>{
-      people=s.docs.map(d=>({id:d.id,...d.data()})).filter(p=>p.name&&p.color);
+    onValue(ref(db,'people'),s=>{
+      const v=s.val()||{};
+      people=Object.entries(v).map(([id,d])=>({id,...d})).filter(p=>p.name&&p.color);
       people.sort((a,b)=>String(a.name).localeCompare(String(b.name),'ko'));
       render();
-    },()=>say('데이터를 불러오지 못했어요. Firestore 규칙을 확인해 주세요.'));
+    },()=>say('데이터를 불러오지 못했어요. Realtime Database 규칙을 확인해 주세요.'));
   }catch(e){say('Firebase 연결에 실패했어요. 설정값을 확인해 주세요.')}
 }
 </script>
