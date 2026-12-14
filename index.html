@@ -37,7 +37,7 @@ h1{font-size:20px;margin:4px 0 2px}
 .dots i{width:8px;height:8px;border-radius:50%;background:var(--c)}
 .mine{font-size:12px;color:var(--mu);margin:8px 0 0}
 label{font-size:13px;color:var(--mu);display:block;margin:8px 0 4px}
-input[type=text]{width:100%;border:1px solid var(--bd);background:var(--bg);color:var(--tx);border-radius:10px;padding:10px;font-size:16px;font-family:inherit}
+input[type=text],input[type=password]{width:100%;border:1px solid var(--bd);background:var(--bg);color:var(--tx);border-radius:10px;padding:10px;font-size:16px;font-family:inherit}
 .sw{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .sw button{width:30px;height:30px;border-radius:50%;border:3px solid transparent;background:var(--c);cursor:pointer;padding:0}
 .sw button.on{border-color:var(--tx)}
@@ -53,6 +53,10 @@ details summary{cursor:pointer;font-weight:600}
 <p class="sub">로그인 없이 이름과 색만 정하면 돼요. 위 버튼으로 보기, 내 일정 체크, 아좌좌 등록을 골라요.</p>
 <div id="msg">불러오는 중…</div>
 <div class="card"><div class="chips" id="people"></div></div>
+<div class="card" id="pinnote" hidden>
+  <div style="font-size:14px">🔑 복구 번호를 아직 안 정했어요. 4자리 번호를 정해 두면 폰을 바꾸거나 브라우저를 지워도 내 일정을 되찾을 수 있어요.</div>
+  <div class="row"><button class="btn pri" id="goPin">지금 정하기</button></div>
+</div>
 <div class="card">
   <div class="nav"><button id="prev" aria-label="이전 달">‹</button><b id="ttl"></b><button id="next" aria-label="다음 달">›</button></div>
   <div class="chips" id="mode" style="margin-bottom:8px"></div>
@@ -61,12 +65,24 @@ details summary{cursor:pointer;font-weight:600}
 </div>
 <div class="card" id="detail"></div>
 <div class="card" id="free"></div>
+<details class="card" id="recover" hidden>
+  <summary>🔑 다른 기기에서 쓰던 내 일정 되찾기</summary>
+  <label for="rnm">이름</label>
+  <input type="text" id="rnm" maxlength="12" autocomplete="off" placeholder="처음에 정한 이름">
+  <label for="rpin">복구 번호 (숫자 4자리)</label>
+  <input type="password" id="rpin" inputmode="numeric" maxlength="4" autocomplete="off">
+  <div class="row"><button class="btn pri" id="rbtn">되찾기</button></div>
+  <div class="mine" id="rmsg"></div>
+</details>
 <details class="card" id="joinbox" open>
   <summary id="joinTtl">참여하기</summary>
   <label for="nm">이름</label>
   <input type="text" id="nm" maxlength="12" placeholder="이름을 입력하세요" autocomplete="off">
   <label>내 색</label>
   <div class="sw" id="sw"></div>
+  <label for="pin">복구 번호 (숫자 4자리)</label>
+  <input type="password" id="pin" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="처음 정하거나 바꿀 때만 입력">
+  <div class="mine">다른 기기에서 내 일정을 되찾을 때 이름과 이 번호를 써요. 보안용이 아니니 중요한 비밀번호는 쓰지 마세요.</div>
   <div class="row">
     <button class="btn pri" id="saveBtn">참여하기</button>
     <button class="btn" id="delBtn" hidden>나가기</button>
@@ -121,7 +137,25 @@ const me=()=>people.find(p=>p.id===uid);
 const shown=()=>filter?people.filter(p=>p.id===filter):people;
 
 let q=Promise.resolve();
-function save(data){q=q.then(()=>setDoc(doc(db,'people',uid),data)).catch(()=>say('저장에 실패했어요. 다시 시도해 주세요.'))}
+function save(data){q=q.then(()=>setDoc(doc(db,'people',uid),data,{merge:true})).catch(()=>say('저장에 실패했어요. 다시 시도해 주세요.'))}
+
+function note(t){say(t);setTimeout(()=>say(''),3500)}
+async function hashPin(id,pin){
+  const t='azjwa:'+id+':'+pin;
+  try{const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
+  catch(e){let h=5381;for(const c of t)h=((h<<5)+h+c.charCodeAt(0))>>>0;return 'x'+h.toString(16)}
+}
+async function recover(){
+  const nm=$('rnm').value.trim().toLowerCase(),pin=$('rpin').value.trim(),out=$('rmsg');
+  if(!nm||!/^\d{4}$/.test(pin)){out.textContent='이름과 숫자 4자리 번호를 입력해 주세요.';return}
+  for(const p of people){
+    if(p.pin&&String(p.name).toLowerCase()===nm&&p.pin===await hashPin(p.id,pin)){
+      uid=p.id;try{localStorage.setItem('sched_uid',uid)}catch(e){}
+      formInit=false;$('rnm').value='';$('rpin').value='';out.textContent='';$('recover').open=false;render();return;
+    }
+  }
+  out.textContent='이름이나 번호가 맞지 않아요. 아직 번호를 안 정한 친구는 원래 쓰던 기기에서 먼저 정해야 해요.';
+}
 
 function renderPeople(){
   const box=$('people');box.textContent='';
@@ -229,19 +263,25 @@ function render(){
   $('saveBtn').textContent=m?'저장':'참여하기';
   $('joinTtl').textContent=m?'내 정보 수정':'참여하기';
   $('delBtn').hidden=!m;
+  $('pinnote').hidden=!(m&&!m.pin&&db);$('recover').hidden=!(db&&!m);
   if(m&&!formInit){formInit=true;$('nm').value=m.name;color=m.color;renderSw();$('joinbox').open=false}
 }
 
 $('prev').onclick=()=>{cm--;if(cm<0){cm=11;cy--}render()};
 $('next').onclick=()=>{cm++;if(cm>11){cm=0;cy++}render()};
-$('saveBtn').onclick=()=>{
+$('saveBtn').onclick=async()=>{
   if(!db)return;
   const name=$('nm').value.trim();
   if(!name){$('nm').focus();return}
-  const m=me();
-  save({name,color,dates:m?m.dates||[]:[]});
-  if(m){m.name=name;m.color=color}else{people.push({id:uid,name,color,dates:[]});mode='edit'}
-  formInit=true;render();$('joinbox').open=false;
+  const m=me(),pinRaw=$('pin').value.trim();
+  if(pinRaw&&!/^\d{4}$/.test(pinRaw)){note('복구 번호는 숫자 4자리예요.');$('pin').focus();return}
+  if(!m&&!pinRaw){note('복구 번호(숫자 4자리)를 정해 주세요.');$('pin').focus();return}
+  if(people.some(p=>p.id!==uid&&String(p.name).toLowerCase()===name.toLowerCase())){note('이미 같은 이름이 있어요. 본인이라면 “되찾기”를 써 주세요.');return}
+  const data={name,color,dates:m?m.dates||[]:[]};
+  if(pinRaw)data.pin=await hashPin(uid,pinRaw);
+  save(data);
+  if(m){m.name=name;m.color=color;if(data.pin)m.pin=data.pin}else{people.push({id:uid,...data});mode='edit'}
+  $('pin').value='';formInit=true;render();$('joinbox').open=false;
 };
 $('delBtn').onclick=()=>{
   if(!db)return;
@@ -250,6 +290,8 @@ $('delBtn').onclick=()=>{
   people=people.filter(p=>p.id!==uid);formInit=false;$('nm').value='';delArmed=false;$('delBtn').textContent='나가기';$('joinbox').open=true;render();
 };
 
+$('goPin').onclick=()=>{$('joinbox').open=true;$('pin').focus()};
+$('rbtn').onclick=recover;
 renderSw();render();
 
 if(firebaseConfig.apiKey.startsWith('여기에')){
