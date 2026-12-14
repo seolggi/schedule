@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<title>친구 일정 공유 달력</title>
+<title>아좌좌 일정</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
 :root{--bg:#f7f7f5;--card:#fff;--tx:#1c1c1a;--mu:#6b6b66;--bd:#e3e3de;--ac:#3b82f6}
@@ -23,9 +23,14 @@ h1{font-size:20px;margin:4px 0 2px}
 .btn.pri{background:var(--ac);border-color:var(--ac);color:#fff;font-weight:600}
 .grid{display:grid;grid-template-columns:repeat(7,1fr);gap:3px}
 .dow{text-align:center;font-size:12px;color:var(--mu);padding:4px 0}
-.day{min-height:58px;border:1px solid var(--bd);border-radius:8px;padding:3px 2px;background:var(--card);color:var(--tx);font-family:inherit;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:3px}
+.day{min-height:66px;border:1px solid var(--bd);border-radius:8px;padding:3px 2px;background:var(--card);color:var(--tx);font-family:inherit;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:3px}
 .day.empty{border:none;background:none;cursor:default}
 .day .n{font-size:13px}
+.day.hol .n{color:#e11d48}
+.day .h{font-size:9px;color:#e11d48;line-height:1.1;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.day .g{font-size:10px;font-weight:700;color:#fff;line-height:1.1}
+.day.grp .n{color:#fff}
+.day.grp .h{color:#fecaca}
 .day.today .n{background:var(--ac);color:#fff;border-radius:999px;padding:0 6px}
 .day.sel{outline:2px solid var(--tx);outline-offset:-1px}
 .dots{display:flex;flex-wrap:wrap;gap:2px;justify-content:center}
@@ -44,8 +49,8 @@ details summary{cursor:pointer;font-weight:600}
 </head>
 <body>
 <main>
-<h1>📅 친구 일정 공유 달력</h1>
-<p class="sub">로그인 없이 이름과 색만 정하면 돼요. 날짜를 눌러 내 일정을 체크하세요.</p>
+<h1>📅 아좌좌 일정</h1>
+<p class="sub">로그인 없이 이름과 색만 정하면 돼요. 위 버튼으로 보기, 내 일정 체크, 아좌좌 등록을 골라요.</p>
 <div id="msg">불러오는 중…</div>
 <div class="card"><div class="chips" id="people"></div></div>
 <div class="card">
@@ -55,6 +60,7 @@ details summary{cursor:pointer;font-weight:600}
   <div class="mine" id="hint"></div>
 </div>
 <div class="card" id="detail"></div>
+<div class="card" id="free"></div>
 <details class="card" id="joinbox" open>
   <summary id="joinTtl">참여하기</summary>
   <label for="nm">이름</label>
@@ -70,7 +76,7 @@ details summary{cursor:pointer;font-weight:600}
 
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getFirestore, collection, doc, setDoc, deleteDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getFirestore, collection, doc, setDoc, deleteDoc, onSnapshot, arrayUnion, arrayRemove } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 // ▼▼▼ 여기에 Firebase 웹 앱 설정값을 붙여 넣으세요 ▼▼▼
 const firebaseConfig = {
@@ -83,6 +89,21 @@ const firebaseConfig = {
 
 const PAL=['#ef4444','#f97316','#eab308','#22c55e','#14b8a6','#3b82f6','#8b5cf6','#ec4899','#64748b','#a16207'];
 const DOW=['일','월','화','수','목','금','토'];
+const GROUP_ID='azjwa-group';
+// 한국 공휴일 (2026~2028, 대체공휴일 포함)
+const HOL={
+'2026-01-01':'신정','2026-02-16':'설날 연휴','2026-02-17':'설날','2026-02-18':'설날 연휴','2026-03-01':'삼일절','2026-03-02':'대체휴일',
+'2026-05-01':'노동절','2026-05-05':'어린이날','2026-05-24':'부처님오신날','2026-05-25':'대체휴일','2026-06-03':'지방선거','2026-06-06':'현충일',
+'2026-07-17':'제헌절','2026-08-15':'광복절','2026-08-17':'대체휴일','2026-09-24':'추석 연휴','2026-09-25':'추석','2026-09-26':'추석 연휴',
+'2026-10-03':'개천절','2026-10-05':'대체휴일','2026-10-09':'한글날','2026-12-25':'성탄절',
+'2027-01-01':'신정','2027-02-06':'설날 연휴','2027-02-07':'설날','2027-02-08':'설날 연휴','2027-02-09':'대체휴일','2027-03-01':'삼일절',
+'2027-05-01':'노동절','2027-05-03':'대체휴일','2027-05-05':'어린이날','2027-05-13':'부처님오신날','2027-06-06':'현충일','2027-07-17':'제헌절',
+'2027-07-19':'대체휴일','2027-08-15':'광복절','2027-08-16':'대체휴일','2027-09-14':'추석 연휴','2027-09-15':'추석','2027-09-16':'추석 연휴',
+'2027-10-03':'개천절','2027-10-04':'대체휴일','2027-10-09':'한글날','2027-10-11':'대체휴일','2027-12-25':'성탄절','2027-12-27':'대체휴일',
+'2028-01-01':'신정','2028-01-26':'설날 연휴','2028-01-27':'설날','2028-01-28':'설날 연휴','2028-03-01':'삼일절','2028-04-12':'총선',
+'2028-05-01':'노동절','2028-05-02':'부처님오신날','2028-05-05':'어린이날','2028-06-06':'현충일','2028-07-17':'제헌절','2028-08-15':'광복절',
+'2028-10-02':'추석 연휴','2028-10-03':'추석·개천절','2028-10-04':'추석 연휴','2028-10-05':'대체휴일','2028-10-09':'한글날','2028-12-25':'성탄절'
+};
 const $=id=>document.getElementById(id);
 function el(t,cls,txt){const e=document.createElement(t);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e}
 function say(t){$('msg').textContent=t;$('msg').hidden=!t}
@@ -92,7 +113,7 @@ let uid;
 try{uid=localStorage.getItem('sched_uid');if(!uid){uid=(crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random().toString(36).slice(2));localStorage.setItem('sched_uid',uid)}}
 catch(e){uid=String(Date.now())+Math.random().toString(36).slice(2)}
 
-let db=null,people=[],filter=null,sel=null,mode='view',color=PAL[5],formInit=false,delArmed=false;
+let db=null,people=[],filter=null,sel=null,mode='view',group={dates:[]},color=PAL[5],formInit=false,delArmed=false;
 const now=new Date();let cy=now.getFullYear(),cm=now.getMonth();
 const key=(y,m,d)=>y+'-'+String(m+1).padStart(2,'0')+'-'+String(d).padStart(2,'0');
 const todayKey=key(now.getFullYear(),now.getMonth(),now.getDate());
@@ -122,8 +143,10 @@ function renderCal(){
   const fp=filter?people.find(p=>p.id===filter):null;
   for(let d=1;d<=len;d++){
     const k=key(cy,cm,d);
-    const b=el('button','day'+(k===todayKey?' today':'')+(k===sel?' sel':''));
+    const b=el('button','day'+((HOL[k]||new Date(cy,cm,d).getDay()===0)?' hol':'')+(k===todayKey?' today':'')+(k===sel?' sel':''));
     b.append(el('span','n',d));
+    if(HOL[k])b.append(el('span','h',HOL[k]));
+    if(group.dates.includes(k)){b.append(el('span','g','아좌좌'));b.classList.add('grp');b.style.background='#334155';b.style.borderColor='#0f172a'}
     const dots=el('div','dots');
     shown().forEach(p=>{if((p.dates||[]).includes(k)){const i=document.createElement('i');i.style.setProperty('--c',p.color);dots.append(i)}});
     if(fp&&(fp.dates||[]).includes(k))b.style.background='color-mix(in srgb,'+fp.color+' 22%,var(--card))';
@@ -131,11 +154,17 @@ function renderCal(){
     b.onclick=()=>tapDay(k);
     g.append(b);
   }
-  $('hint').textContent=mode==='edit'?'날짜를 누르면 내 일정이 체크/해제돼요.':(me()?'날짜를 누르면 그날 일정 있는 친구를 볼 수 있어요. 내 일정을 바꾸려면 "내 일정 체크"를 누르세요.':'날짜를 누르면 그날 일정 있는 친구를 볼 수 있어요. 아래에서 참여하면 체크할 수 있어요.');
+  $('hint').textContent=mode==='group'?'날짜를 누르면 “아좌좌” 일정이 등록/해제돼요. 누구나 바꿀 수 있어요.':mode==='edit'?'날짜를 누르면 내 일정이 체크/해제돼요.':(me()?'날짜를 누르면 그날 일정 있는 친구를 볼 수 있어요. 내 일정을 바꾸려면 "내 일정 체크"를 누르세요.':'날짜를 누르면 그날 일정 있는 친구를 볼 수 있어요. 아래에서 참여하면 체크할 수 있어요.');
 }
 
 function tapDay(k){
   sel=k;const m=me();
+  if(mode==='group'&&db){
+    const has=group.dates.includes(k);
+    group.dates=has?group.dates.filter(x=>x!==k):[...group.dates,k].sort();
+    q=q.then(()=>setDoc(doc(db,'people',GROUP_ID),{name:'아좌좌',color:'#334155',group:true,dates:has?arrayRemove(k):arrayUnion(k)},{merge:true})).catch(()=>say('저장에 실패했어요. 다시 시도해 주세요.'));
+    render();return;
+  }
   if(m&&db&&mode==='edit'){
     const s=new Set(m.dates||[]);s.has(k)?s.delete(k):s.add(k);
     m.dates=[...s].sort();
@@ -148,10 +177,11 @@ function renderDetail(){
   const box=$('detail');box.textContent='';
   if(!sel){box.append(el('div','sub','날짜를 누르면 그날 일정이 있는 친구가 보여요.'));return}
   const [y,mo,d]=sel.split('-').map(Number);
-  box.append(el('b',null,mo+'월 '+d+'일 ('+DOW[new Date(y,mo-1,d).getDay()]+')'));
+  box.append(el('b',null,mo+'월 '+d+'일 ('+DOW[new Date(y,mo-1,d).getDay()]+')'+(HOL[sel]?' · '+HOL[sel]:'')));
   const list=shown().filter(p=>(p.dates||[]).includes(sel));
   const row=el('div','chips');row.style.marginTop='8px';
-  if(!list.length)box.append(el('div','sub','일정 있는 친구가 없어요.'));
+  if(!list.length&&!group.dates.includes(sel))box.append(el('div','sub','일정 있는 친구가 없어요.'));
+  if(group.dates.includes(sel)){const c=el('span','chip on','📌 아좌좌');c.style.setProperty('--c','#334155');c.style.cursor='default';row.append(c)}
   list.forEach(p=>{const c=el('span','chip on');c.style.setProperty('--c',p.color);c.style.cursor='default';
     const dt=el('span','dot');dt.style.setProperty('--c',p.color);c.append(dt,document.createTextNode(p.name));row.append(c)});
   box.append(row);
@@ -163,18 +193,38 @@ function renderSw(){
   const inp=document.createElement('input');inp.type='color';inp.value=color;inp.oninput=()=>{color=inp.value};inp.onchange=renderSw;s.append(inp);
 }
 
+function renderFree(){
+  const box=$('free');box.textContent='';
+  box.append(el('b',null,'✨ '+(cm+1)+'월에 아무도 일정이 없는 날'));
+  const cy0=now.getFullYear(),cm0=now.getMonth();
+  if(cy*12+cm<cy0*12+cm0){box.append(el('div','sub','지난 달이에요.'));return}
+  const len=new Date(cy,cm+1,0).getDate();
+  const from=(cy===cy0&&cm===cm0)?now.getDate():1;
+  const taken=new Set(group.dates);people.forEach(p=>(p.dates||[]).forEach(x=>taken.add(x)));
+  const row=el('div','chips');let n=0;
+  for(let d=from;d<=len;d++){
+    const k=key(cy,cm,d);if(taken.has(k))continue;n++;
+    const w=new Date(cy,cm,d).getDay();
+    const c=el('span','chip',(cm+1)+'/'+d+'('+DOW[w]+')'+(HOL[k]?' '+HOL[k]:''));
+    c.style.cursor='default';if(w===0||HOL[k])c.style.color='#e11d48';row.append(c);
+  }
+  if(!n){box.append(el('div','sub','비어 있는 날이 없어요.'));return}
+  box.append(el('div','sub',(from>1?'오늘부터 ':'')+n+'일'));box.append(row);
+}
+
 function renderMode(){
   const box=$('mode');box.textContent='';
   const v=el('button','chip'+(mode==='view'?' on':''),'👀 일정 보기');v.onclick=()=>{mode='view';render()};
   const e=el('button','chip'+(mode==='edit'?' on':''),'✏️ 내 일정 체크');
   if(me()){e.onclick=()=>{mode='edit';render()}}else{e.disabled=true;e.style.opacity='.5'}
-  box.append(v,e);
+  const g=el('button','chip'+(mode==='group'?' on':''),'📌 아좌좌 등록');g.onclick=()=>{mode='group';render()};
+  box.append(v,e,g);
 }
 
 function render(){
   if(filter&&!people.some(p=>p.id===filter))filter=null;
-  if(!me())mode='view';
-  renderMode();renderPeople();renderCal();renderDetail();
+  if(mode==='edit'&&!me())mode='view';
+  renderMode();renderPeople();renderCal();renderDetail();renderFree();
   const m=me();
   $('saveBtn').textContent=m?'저장':'참여하기';
   $('joinTtl').textContent=m?'내 정보 수정':'참여하기';
@@ -209,7 +259,9 @@ if(firebaseConfig.apiKey.startsWith('여기에')){
     db=getFirestore(initializeApp(firebaseConfig));
     say('');
     onSnapshot(collection(db,'people'),s=>{
-      people=s.docs.map(d=>({id:d.id,...d.data()})).filter(p=>p.name&&p.color);
+      const all=s.docs.map(d=>({id:d.id,...d.data()}));
+      const g=all.find(p=>p.id===GROUP_ID);group={dates:(g&&g.dates)||[]};
+      people=all.filter(p=>p.id!==GROUP_ID&&p.name&&p.color);
       people.sort((a,b)=>String(a.name).localeCompare(String(b.name),'ko'));
       render();
     },()=>say('데이터를 불러오지 못했어요. Firestore 규칙을 확인해 주세요.'));
